@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0f2440">
+<meta name="theme-color" content="#08101d">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Durham Attack · Regular Season Tracker</title>
 <script>
-/* apply saved theme before first paint (auto | light | dark) */
-(function(){var t='auto';try{t=localStorage.getItem('da-theme')||'auto';}catch(e){}
+/* apply saved theme before first paint (auto | light | dark; dark by default) */
+(function(){var t='auto';try{t=localStorage.getItem('da-theme')||'dark';}catch(e){}
 var d=t==='dark'||(t==='auto'&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches);
 document.documentElement.dataset.theme=d?'dark':'light';})();
 </script>
@@ -115,6 +115,12 @@ details summary{cursor:pointer;font-weight:700;padding:4px 0}
 .toast.on{opacity:.95}
 .empty{text-align:center;color:var(--muted);padding:24px 8px}
 .note{font-size:12px;color:var(--muted);margin-top:8px}
+.evrow{padding:10px 0;border-top:1px solid var(--line)}
+.evrow:first-of-type{border-top:0}
+.evrow .nm{font-weight:700}
+.evrow input{flex:1}
+.delbox{margin-top:8px;padding:10px;border:1px solid var(--lossline);background:var(--lossbg);border-radius:10px}
+.delbox .btn{margin-top:6px}
 @media (min-width:640px){.grid4w{grid-template-columns:repeat(4,1fr)!important}}
 </style>
 </head>
@@ -139,7 +145,7 @@ const LOWN=5;            // fewer rallies than this = low sample
 
 /* ---------- state ---------- */
 let S=null;
-const ui={tab:'live',matchId:null,setIdx:0,openMatch:null,rf:{ev:0,m:0,s:0}};
+const ui={tab:'live',matchId:null,setIdx:0,openMatch:null,rf:{ev:0,m:0,s:0},evEdit:null,evDel:null};
 const mod6=x=>((x%6)+6)%6;
 const blankRot=()=>Object.fromEntries(KEYS.map(k=>[k,0]));
 const newSet=()=>({lineup:['','','','','',''],startRot:1,curRot:1,status:'',rot:{1:blankRot(),2:blankRot(),3:blankRot(),4:blankRot(),5:blankRot(),6:blankRot()}});
@@ -159,7 +165,7 @@ function normalize(st){
 }
 /* ---------- theme ---------- */
 const THEMES=[['auto','Auto'],['light','Light'],['dark','Dark']];
-function getTheme(){try{return localStorage.getItem(THEME_KEY)||'auto';}catch(e){return 'auto';}}
+function getTheme(){try{return localStorage.getItem(THEME_KEY)||'dark';}catch(e){return 'dark';}}
 const darkMQ=window.matchMedia?matchMedia('(prefers-color-scheme: dark)'):null;
 function applyTheme(){
   const t=getTheme(),dark=t==='dark'||(t==='auto'&&darkMQ&&darkMQ.matches);
@@ -307,7 +313,7 @@ function vMatches(){
       <div class="top" data-act="toggleMatch" data-v="${m.id}"><div><div class="nm">Game ${m.no} ${m.opponent?'· vs '+esc(m.opponent):''}</div><div class="muted small">${esc(evName(m.eventId))}${m.date?' · '+fmtDate(m.date):''}</div></div>
       <div style="text-align:right">${c.res?`<span class="pill ${c.res}">${c.res}</span>`:m.status?`<span class="pill ${m.status}">${m.status}</span>`:''}<div class="small muted">Sets ${c.sw}–${c.sl} · Rallies ${c.rw}–${c.rl}</div></div></div>
       ${open?`<div style="margin-top:10px">
-        <div class="grid2"><div><label class="small muted">Tournament</label><select style="width:100%" data-ch="mEvent" data-id="${m.id}"><option value="">–</option>${S.events.map(e=>`<option value="${e.id}" ${+m.eventId===e.id?'selected':''}>${esc(e.name)}</option>`).join('')}</select></div>
+        <div class="grid2"><div><label class="small muted">Tournament</label><select style="width:100%" data-ch="mEvent" data-id="${m.id}"><option value="">–</option>${S.events.map(e=>`<option value="${e.id}" ${+m.eventId===e.id?'selected':''}>${esc(e.name)}</option>`).join('')}<option value="__new">+ New tournament…</option></select></div>
         <div><label class="small muted">Date</label><input style="width:100%" type="date" value="${esc(m.date)}" data-ch="mDate" data-id="${m.id}"></div></div>
         <div style="margin-top:8px"><label class="small muted">Opponent</label><input style="width:100%" value="${esc(m.opponent)}" placeholder="Opponent" data-ch="mOpp" data-id="${m.id}"></div>
         <div class="row" style="margin:10px 0"><span class="small muted">Match status</span><div class="seg">${['Live','Final'].map(x=>`<button data-act="mStatus" data-id="${m.id}" data-v="${x}" class="${m.status===x?'on':''}">${x}</button>`).join('')}</div></div>
@@ -315,7 +321,7 @@ function vMatches(){
         <div class="row" style="margin-top:10px"><button class="btn sm" data-act="reviewMatch" data-m="${m.id}">Review match</button><span class="grow"></span><button class="btn sm dan" data-act="delMatch" data-id="${m.id}">Delete match</button></div>
       </div>`:''}
     </div>`;}).join('');
-  return `<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">Match register</h2><button class="btn acc" data-act="addMatch">+ Add match</button></div>${list||'<div class="card empty">No matches yet.</div>'}
+  return `${tournamentsCard(true)}<div class="row" style="margin-bottom:12px"><h2 class="grow" style="margin:0">Match register</h2><button class="btn acc" data-act="addMatch">+ Add match</button></div>${list||'<div class="card empty">No matches yet.</div>'}
   <div class="note">A set counts toward the record once it's marked Final. Mark the match Final when play ends; leave an unused third set alone.</div>`;
 }
 
@@ -392,7 +398,7 @@ function vSeason(){
   const T=blankRot();for(const {s} of all){const t=setTotals(s);for(const k of KEYS)T[k]+=t[k];}
   let mw=0,ml=0,mt=0,sw=0,sl=0;for(const m of S.matches){const c=matchCalc(m);sw+=c.sw;sl+=c.sl;if(c.res==='W')mw++;else if(c.res==='L')ml++;else if(c.res==='Tie')mt++;}
   const RW=sumKeys(T,WK),RL=sumKeys(T,LK),d=derived(T);
-  const evRows=S.events.map(e=>{const ms=S.matches.filter(m=>+m.eventId===e.id);let a={mw:0,ml:0,sw:0,sl:0,rw:0,rl:0};ms.forEach(m=>{const c=matchCalc(m);a.sw+=c.sw;a.sl+=c.sl;a.rw+=c.rw;a.rl+=c.rl;if(c.res==='W')a.mw++;if(c.res==='L')a.ml++;});return {e,n:ms.length,...a};});
+  const evRows=S.events.map(e=>{const ms=evMatches(e.id);let a={mw:0,ml:0,sw:0,sl:0,rw:0,rl:0};ms.forEach(m=>{const c=matchCalc(m);a.sw+=c.sw;a.sl+=c.sl;a.rw+=c.rw;a.rl+=c.rl;if(c.res==='W')a.mw++;if(c.res==='L')a.ml++;});return {e,n:ms.length,...a};});
   return `<div class="card"><h2>Season</h2><div class="kpis">
     <div class="kpi"><b>${mw}–${ml}${mt?'–'+mt:''}</b><span>Matches W–L</span></div>
     <div class="kpi"><b>${sw}–${sl}</b><span>Sets W–L</span></div>
@@ -407,18 +413,38 @@ function vSeason(){
   <div class="card"><h2>All stats</h2><div class="scroll"><table><tbody>${KEYS.map(k=>`<tr><td>${LABEL[k]}</td><td><b>${T[k]}</b></td></tr>`).join('')}</tbody></table></div></div>`;
 }
 
+function evMatches(id){return S.matches.filter(m=>+m.eventId===+id);}
+function tournamentsCard(collapsible){
+  const rows=S.events.map(e=>{
+    const ms=evMatches(e.id);let w=0,l=0;ms.forEach(m=>{const c=matchCalc(m);if(c.res==='W')w++;if(c.res==='L')l++;});
+    const info=`${ms.length} match${ms.length===1?'':'es'}${w+l?` · ${w}–${l}`:''}`;
+    if(ui.evEdit===e.id)return `<div class="evrow"><div class="row"><input id="evEditName" value="${esc(e.name)}" placeholder="Tournament name" data-enter="saveEv" data-id="${e.id}"><button class="btn sm pri" data-act="saveEv" data-v="${e.id}">Save</button><button class="btn sm" data-act="cancelEv">Cancel</button></div></div>`;
+    const del=ui.evDel===e.id?`<div class="delbox">${ms.length?`<div class="small"><b>${esc(e.name)}</b> has ${ms.length} match${ms.length===1?'':'es'}. What should happen to ${ms.length===1?'it':'them'}?</div>
+        <div class="row"><button class="btn sm" data-act="delEvKeep" data-v="${e.id}">Delete tournament, keep matches</button><button class="btn sm dan" data-act="delEvAll" data-v="${e.id}">Delete tournament + ${ms.length} match${ms.length===1?'':'es'}</button><button class="btn sm" data-act="cancelEv">Cancel</button></div>
+        <div class="note">Kept matches stay in your stats with no tournament. You can assign them to another tournament on the Matches tab.</div>`
+      :`<div class="small">Delete <b>${esc(e.name)}</b>? It has no matches.</div><div class="row"><button class="btn sm dan" data-act="delEvAll" data-v="${e.id}">Delete</button><button class="btn sm" data-act="cancelEv">Cancel</button></div>`}</div>`:'';
+    return `<div class="evrow"><div class="row"><div class="grow"><div class="nm">${esc(e.name)||'<span class="muted">(no name)</span>'}</div><div class="small muted">${info}</div></div>${ms.length?`<button class="btn sm" data-act="reviewEv" data-v="${e.id}">Review</button>`:''}<button class="btn sm" data-act="editEv" data-v="${e.id}">Edit</button><button class="btn sm dan" data-act="askDelEv" data-v="${e.id}">Delete</button></div>${del}</div>`;
+  }).join('');
+  const loose=S.matches.filter(m=>!S.events.some(e=>e.id===+m.eventId)).length;
+  const body=`${rows||'<div class="muted small" style="padding:6px 0">No tournaments yet.</div>'}
+    <div class="row" style="margin-top:10px"><input id="newEvName" class="grow" placeholder="New tournament name" data-enter="addEv"><button class="btn acc" data-act="addEv">+ Add</button></div>
+    ${loose?`<div class="note">${loose} match${loose===1?' has':'es have'} no tournament. Assign ${loose===1?'it':'them'} on the Matches tab.</div>`:''}
+    <div class="note">Use one tournament across every day of an event.</div>`;
+  return collapsible?`<div class="card"><details ${ui.evEdit||ui.evDel?'open':''}><summary>Tournaments (${S.events.length}) · add, edit, delete</summary><div style="margin-top:8px">${body}</div></details></div>`
+    :`<div class="card"><h2>Tournaments</h2>${body}</div>`;
+}
+function addTournament(name){name=(name||'').trim();if(!name){toast('Type a tournament name first');return null;}
+  if(S.events.some(e=>e.name.toLowerCase()===name.toLowerCase())){toast('That tournament already exists');return null;}
+  const id=S.events.reduce((a,x)=>Math.max(a,x.id),0)+1;S.events.push({id,name});save();toast('Added '+name);return id;}
 function vTeam(){
   return `<div class="card"><h2>Roster · jersey numbers</h2>
     <div class="chips">${sortNums(S.roster).map(n=>`<span class="chip">#${esc(n)}<button data-act="delNum" data-v="${esc(n)}" aria-label="Remove">×</button></span>`).join('')}</div>
     <div class="row" style="margin-top:10px"><input id="newNum" inputmode="numeric" placeholder="Number" style="width:110px"><button class="btn" data-act="addNum">Add</button></div>
     <div class="note">Only numbers are stored — no names anywhere in the app or its files.</div></div>
-  <div class="card"><h2>Tournaments</h2>
-    ${S.events.map(e=>`<div class="row" style="margin-bottom:8px"><span class="muted small" style="width:24px">${e.id}</span><input class="grow" value="${esc(e.name)}" data-ch="evName" data-id="${e.id}"><button class="btn sm dan" data-act="delEv" data-v="${e.id}">×</button></div>`).join('')}
-    <button class="btn" data-act="addEv">+ Add tournament</button>
-    <div class="note">Use one tournament across every day of an event.</div></div>
+  ${tournamentsCard()}
   <div class="card"><h2>Theme</h2>
     <div class="seg">${THEMES.map(([k,l])=>`<button data-act="theme" data-v="${k}" class="${getTheme()===k?'on':''}">${l}</button>`).join('')}</div>
-    <div class="note">Auto follows your phone or computer's setting. You can also tap the button at the top right.</div></div>
+    <div class="note">Dark is the default. Auto follows your phone or computer's setting. You can also tap the button at the top right. The choice is shared by the regular and triple-ball apps on this device.</div></div>
   <div class="card"><h2>Data & backup</h2>
     <div class="note" style="margin-top:0;margin-bottom:10px">Everything saves automatically in this browser. Download a backup after each tournament, and use Import to move it to another phone or laptop.</div>
     <div class="row"><button class="btn pri" data-act="export">Download backup (.json)</button><button class="btn" data-act="import">Import backup</button><button class="btn" data-act="csv">Download CSV</button></div>
@@ -461,8 +487,16 @@ document.addEventListener('click',e=>{
     case 'useTop':{if(!s){toast('Pick a match in Live first');return;}const l=v.split(',');if(KEYS.some(k=>setTotals(s)[k]>0)&&!confirm('Replace the lineup for '+matchLabel(m)+' Set '+(ui.setIdx+1)+'? It already has tallies.'))return;s.lineup=l;s.startRot=1;s.curRot=1;save();ui.tab='live';toast('Lineup set');break;}
     case 'addNum':{const i=document.getElementById('newNum');const n=i.value.trim();if(!n)return;if(!S.roster.includes(n))S.roster.push(n);save();break;}
     case 'delNum':if(confirm('Remove #'+v+' from the roster? Past stats stay.')){S.roster=S.roster.filter(x=>x!==v);save();}break;
-    case 'addEv':{const id=S.events.reduce((a,x)=>Math.max(a,x.id),0)+1;S.events.push({id,name:'Event '+id});save();break;}
-    case 'delEv':{const id=+v;if(S.matches.some(x=>+x.eventId===id)){toast('Move its matches first');return;}S.events=S.events.filter(x=>x.id!==id);save();break;}
+    case 'addEv':{const i=document.getElementById('newEvName');if(!addTournament(i?i.value:''))return;break;}
+    case 'editEv':ui.evEdit=+v;ui.evDel=null;render();{const i=document.getElementById('evEditName');if(i){i.focus();i.select();}}return;
+    case 'saveEv':{const i=document.getElementById('evEditName'),n=(i?i.value:'').trim(),id=+v;if(!n){toast('Name can\'t be blank');return;}
+      if(S.events.some(e=>e.id!==id&&e.name.toLowerCase()===n.toLowerCase())){toast('Another tournament has that name');return;}
+      S.events.find(e=>e.id===id).name=n;ui.evEdit=null;save();toast('Saved');break;}
+    case 'cancelEv':ui.evEdit=null;ui.evDel=null;break;
+    case 'askDelEv':ui.evDel=+v;ui.evEdit=null;break;
+    case 'delEvKeep':{const id=+v;S.matches.forEach(x=>{if(+x.eventId===id)x.eventId='';});S.events=S.events.filter(x=>x.id!==id);if(+ui.rf.ev===id)ui.rf={ev:0,m:0,s:0};ui.evDel=null;save();toast('Tournament deleted, matches kept');break;}
+    case 'delEvAll':{const id=+v,gone=new Set(evMatches(id).map(x=>x.id));S.matches=S.matches.filter(x=>!gone.has(x.id));S.log=S.log.filter(l=>!gone.has(l.m));S.events=S.events.filter(x=>x.id!==id);
+      if(gone.has(ui.matchId))ui.matchId=S.matches.length?S.matches[S.matches.length-1].id:null;if(gone.has(ui.rf.m)||+ui.rf.ev===id)ui.rf={ev:0,m:0,s:0};if(gone.has(ui.openMatch))ui.openMatch=null;ui.evDel=null;save();toast(gone.size?'Deleted tournament and '+gone.size+' match'+(gone.size===1?'':'es'):'Tournament deleted');break;}
     case 'cycleTheme':{const o=THEMES.map(x=>x[0]);setTheme(o[(o.indexOf(getTheme())+1)%o.length]);toast('Theme: '+THEMES.find(x=>x[0]===getTheme())[1]);break;}
     case 'theme':setTheme(v);break;
     case 'export':download('durham-attack-regular-backup-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(S,null,1),'application/json');return;
@@ -482,16 +516,17 @@ document.addEventListener('change',e=>{
     case 'lineup':s.lineup[+el.dataset.p-1]=val;save();break;
     case 'startRot':s.startRot=+val;s.curRot=+val;save();break;
     case 'cell':{const n=Math.max(0,parseInt(val,10)||0);s.rot[+el.dataset.r][el.dataset.k]=n;if(!s.status)s.status='Live';save();break;}
-    case 'mEvent':getMatch(el.dataset.id).eventId=val?+val:'';save();break;
+    case 'mEvent':{const x=getMatch(el.dataset.id);if(val==='__new'){const id=addTournament(prompt('Name of the new tournament:')||'');if(id)x.eventId=id;}else x.eventId=val?+val:'';save();break;}
     case 'mDate':getMatch(el.dataset.id).date=val;save();break;
     case 'mOpp':getMatch(el.dataset.id).opponent=val.trim();save();break;
-    case 'evName':S.events.find(x=>x.id===+el.dataset.id).name=val.trim();save();break;
     case 'rfEv':ui.rf.ev=+val;{const x=getMatch(ui.rf.m);if(x&&ui.rf.ev&&+x.eventId!==ui.rf.ev)ui.rf.m=0;}break;
     case 'rfM':ui.rf.m=val==='0'?0:val;break;
     case 'rfS':ui.rf.s=+val;break;
   }
   render();
 });
+document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const el=e.target.closest('[data-enter]');if(!el)return;e.preventDefault();
+  const b=document.querySelector(`[data-act="${el.dataset.enter}"]${el.dataset.id?`[data-v="${el.dataset.id}"]`:''}`);if(b)b.click();});
 document.getElementById('importFile').addEventListener('change',async e=>{
   const f=e.target.files[0];if(!f)return;
   try{const j=JSON.parse(await f.text());if(!j.matches||!j.roster)throw 0;
